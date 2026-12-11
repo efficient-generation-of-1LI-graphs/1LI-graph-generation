@@ -5,8 +5,6 @@ import sympy as sp
 import copy
 from typing import List, Tuple
 
-import time
-
 from schmidt_2edge import (
     is_2_edge_connected
 )
@@ -15,43 +13,30 @@ def get_graph_cert(nx_graph: nx.MultiGraph):
     cert = pynauty.certificate(to_bipartite_graph(nx_graph))
     return cert
 
-def add_graphs_to_cache(graphs, check_1LI, seen_certs, output_file):
+def add_graphs_to_cache(
+        graphs: Iterable[nx.MultiGraphs],
+        check_1LI: bool, 
+        seen_certs: Set(bytes),
+        output_file: Path
+) -> int:
     accepted = 0
 
-    cert_time = 0
-    lookup_time = 0
-    write_time = 0
-
     for g in graphs:
-        if check_1LI and not is_1LI_graph(g):
+        if check_1LI and (not is_1LI_graph(g)):
             continue
 
-        t = time.perf_counter()
         cert = get_graph_cert(g)
-        cert_time += time.perf_counter() - t
 
-        t = time.perf_counter()
-        exists = cert in seen_certs
-        lookup_time += time.perf_counter() - t
-
-        if exists:
+        if cert in seen_certs:
             continue
 
         seen_certs.add(cert)
 
-        t = time.perf_counter()
         output_file.write(
             f"{list(g.nodes())}, {list(g.edges())}\n"
         )
-        write_time += time.perf_counter() - t
 
         accepted += 1
-
-    print(
-        f"Certificate: {cert_time:.2f}s | "
-        f"Lookup: {lookup_time:.2f}s | "
-        f"Write: {write_time:.2f}s"
-    )
 
     return accepted
 
