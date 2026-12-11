@@ -5,19 +5,17 @@ from datetime import timedelta
 from pathlib import Path
 
 from file_utils import (
-    add_graphs_to_cache,
     get_file_line_count,
     read_graph_batches,
 )
 from graph_utils import (
+    add_graphs_to_cache,
     generate_bubble_addition_graphs,
     generate_new_edge_graphs,
     generate_new_vertex_graphs,
 )
 
-GRAPH_CACHE = Path("graph_cache_test")
-DEFAULT_BATCH_SIZE = 100
-
+DEFAULT_BATCH_SIZE = 1000
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -31,7 +29,7 @@ def parse_args():
     )
 
     parser.add_argument(
-        "--batch-size",
+        "--batch_size",
         type=int,
         default=DEFAULT_BATCH_SIZE,
         help=f"Graphs per batch (default: {DEFAULT_BATCH_SIZE})",
@@ -43,12 +41,28 @@ def parse_args():
         help="Overwrite the existing output file",
     )
 
+    parser.add_argument(
+        "--check_1LI",
+        action="store_true",
+        help="Perform explicit 1LI check before writing graphs out (default: False)",
+    )
+
+    parser.add_argument(
+        "--cache_dir",
+        type=str,
+        required=True,
+        help="Directory where generated graphs are saved."
+    )
+
+    #add an argument for sparse6 reading and writing
+
     return parser.parse_args()
 
 
 def process_graphs(
     filepath,
     batch_size,
+    check_1LI,
     generators,
     seen_certs,
     output_file,
@@ -58,6 +72,7 @@ def process_graphs(
 
     print(f"\nSource: {filepath}")
     print(f"Graphs to process: {total_graphs:,}")
+    print(f"Checking 1LI: {bool(check_1LI):,}")
     print(f"Batch size: {batch_size:,}")
     print(f"Total batches: {total_batches:,}\n")
 
@@ -72,6 +87,7 @@ def process_graphs(
 
                 accepted += add_graphs_to_cache(
                     generated_graphs,
+                    check_1LI,
                     seen_certs,
                     output_file,
                 )
@@ -97,6 +113,7 @@ def main():
 
     l = args.l
     batch_size = args.batch_size
+    check_1LI = args.check_1LI
 
     if l < 2:
         raise ValueError("l must be at least 2.")
@@ -104,10 +121,12 @@ def main():
     if batch_size <= 0:
         raise ValueError("Batch size must be positive.")
 
-    output_path = GRAPH_CACHE / f"{l}.txt"
+    cache_dir = Path(args.cache_dir)
 
-    l_2_path = GRAPH_CACHE / f"{l - 2}.txt"
-    l_1_path = GRAPH_CACHE / f"{l - 1}.txt"
+    output_path = cache_dir / f"{l}.txt"
+
+    l_2_path = cache_dir / f"{l - 2}.txt"
+    l_1_path = cache_dir / f"{l - 1}.txt"
 
     # Check source files before modifying the output.
     for filepath in (l_2_path, l_1_path):
@@ -128,7 +147,6 @@ def main():
         exist_ok=True,
     )
 
-    # Store certificates only, not NetworkX graph objects.
     seen_certs = set()
 
     print(f"Generating 1LI graphs for l = {l}")
@@ -136,13 +154,13 @@ def main():
 
     total_accepted = 0
 
-    # Open the output file ONCE.
     with output_path.open("w", encoding="utf-8") as output_file:
 
         # Generate graphs from l-2 using bubble addition.
         total_accepted += process_graphs(
             filepath=l_2_path,
             batch_size=batch_size,
+            check_1LI=check_1LI,
             generators=[
                 generate_bubble_addition_graphs,
             ],
@@ -154,6 +172,7 @@ def main():
         total_accepted += process_graphs(
             filepath=l_1_path,
             batch_size=batch_size,
+            check_1LI=check_1LI,
             generators=[
                 generate_new_edge_graphs,
                 generate_new_vertex_graphs,

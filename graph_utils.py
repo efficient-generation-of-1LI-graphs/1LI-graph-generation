@@ -1,59 +1,90 @@
 import networkx as nx
+import pynauty
 import numpy as np
 import sympy as sp
 import copy
 from typing import List, Tuple
 
+import time
+
 from schmidt_2edge import (
     is_2_edge_connected
 )
 
-# def normalize_zero(x: float, eps: float = 1e-12) -> float:
-#     return 0.0 if abs(x) < eps else x
+def get_graph_cert(nx_graph: nx.MultiGraph):
+    cert = pynauty.certificate(to_bipartite_graph(nx_graph))
+    return cert
 
-# def get_rounded_eigenvalue_str(eigvals, precision=5):
-#     rounded_strings = []
-#     for v in sorted(eigvals):
-#         real = normalize_zero(round(v.real, precision))
-#         imag = normalize_zero(round(v.imag, precision))
+def add_graphs_to_cache(graphs, check_1LI, seen_certs, output_file):
+    accepted = 0
 
-#         if abs(imag) < 10**-precision:
-#             # Real value
-#             rounded_strings.append(f"{real:.{precision}f}")
-#         else:
-#             # Complex value
-#             rounded_strings.append(f"({real:.{precision}f} + {imag:.{precision}f}j)")
-#     return ", ".join(rounded_strings)
+    cert_time = 0
+    lookup_time = 0
+    write_time = 0
 
-# def get_characteristic_polynomial_key(G: nx.MultiGraph):
-#     A = nx.to_numpy_array(G, dtype=int)
-#     M = sp.Matrix(A.tolist())
+    for g in graphs:
+        if check_1LI and not is_1LI_graph(g):
+            continue
 
-#     return tuple(M.charpoly().all_coeffs())
+        t = time.perf_counter()
+        cert = get_graph_cert(g)
+        cert_time += time.perf_counter() - t
 
-# def get_sorted_duplicate_edge_count_str(nx_graph: nx.MultiGraph):
-#      # get the sorted order of repeated lines in the graph
-#     edge_dict = {}
-#     for edge in nx_graph.edges(data=False):
-#         edge_dict[edge] = edge_dict.get(edge, 0) + 1
-    
-#     duplicate_edge_counts = list(edge_dict.values())
-#     duplicate_edge_counts.sort()
+        t = time.perf_counter()
+        exists = cert in seen_certs
+        lookup_time += time.perf_counter() - t
 
-#     return ", ".join([str(x) for x in duplicate_edge_counts])
+        if exists:
+            continue
 
-# def get_sorted_degree_str(nx_graph: nx.MultiGraph):
-#     sorted_degs = [i[1] for i in list(nx_graph.degree)]
-#     sorted_degs.sort()
-#     return ''.join(str(x) for x in sorted_degs)
+        seen_certs.add(cert)
 
-# def get_node_count_str(nx_graph: nx.MultiGraph):
-#     return nx_graph.number_of_nodes()
+        t = time.perf_counter()
+        output_file.write(
+            f"{list(g.nodes())}, {list(g.edges())}\n"
+        )
+        write_time += time.perf_counter() - t
 
-# def get_sorted_eigenvalue_str(nx_graph: nx.MultiGraph):
-#     eig_val_arr = np.linalg.eigvals(nx.to_numpy_array(nx_graph))
-#     eig_val_arr.sort()
-#     return get_rounded_eigenvalue_str(eig_val_arr)
+        accepted += 1
+
+    print(
+        f"Certificate: {cert_time:.2f}s | "
+        f"Lookup: {lookup_time:.2f}s | "
+        f"Write: {write_time:.2f}s"
+    )
+
+    return accepted
+
+def to_bipartite_graph(G: nx.MultiGraph):
+    nodes = list(G.nodes())
+    node_ids = {node: i for i, node in enumerate(nodes)}
+
+    n = len(nodes)
+    m = G.number_of_edges()
+
+    adjacency = {i: set() for i in range(n + m)}
+
+    for i, (u, v) in enumerate(G.edges()):
+        if u == v:
+            raise ValueError("Self-loops require a different encoding")
+
+        edge_node = n + i
+        u_id = node_ids[u]
+        v_id = node_ids[v]
+
+        adjacency[u_id].add(edge_node)
+        adjacency[v_id].add(edge_node)
+        adjacency[edge_node].update((u_id, v_id))
+
+    return pynauty.Graph(
+        number_of_vertices=n + m,
+        directed=False,
+        adjacency_dict=adjacency,
+        vertex_coloring=[
+            set(range(n)),
+            set(range(n, n + m)),
+        ],
+    )
 
 def generate_bubble_addition_graphs(nx_graph: nx.MultiGraph):
     nodes = list(nx_graph.nodes())
@@ -64,7 +95,10 @@ def generate_bubble_addition_graphs(nx_graph: nx.MultiGraph):
     for node in nodes:
         G = nx_graph.copy()
         G.add_node(new_node)
-        G.add_edges_from([(node, new_node), (node, new_node)])
+        G.add_edges_from([
+            (node, new_node), 
+            (node, new_node)
+        ])
         bubble_addition_graphs.append(G)
 
     return bubble_addition_graphs
@@ -94,33 +128,16 @@ def generate_new_vertex_graphs(nx_graph: nx.MultiGraph):
         G = nx_graph.copy()
         G.remove_edges_from([edge])
         G.add_node(n+1)
-        G.add_edges_from([(n+1, edge[0]), (n+1, edge[1])])
+        G.add_edges_from([
+            (n+1, edge[0]), 
+            (n+1, edge[1])
+        ])
         new_vertex_graphs.append(G)
 
     return new_vertex_graphs
 
 def is_1LI_graph(G: nx.MultiGraph):
-    # edges = G.edges()
-    
-    # edge_dict = {}
-    # for edge in G.edges(data=False):
-    #     edge_dict[edge] = edge_dict.get(edge, 0) + 1
-
-    # for edge in edges:
-    #     if edge_dict[edge] == 1:
-    #         G_copy = G.copy()
-    #         G_copy.remove_edge(edge[0], edge[1])
-    #         if not nx.is_connected(G_copy):
-    #             return False
-    # return True
     return is_2_edge_connected(G)
-
-def get_file_line_count(filepath):
-    count = 0
-    with open(filepath, 'r') as f:
-        for line in f:
-            count += 1
-    return count
 
 def construct_graph(n, edges):
     return nx.Graph(edges)
