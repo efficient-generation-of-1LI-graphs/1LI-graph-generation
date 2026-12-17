@@ -4,6 +4,10 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
+import lmdb
+import psutil
+import shelve
+
 from file_utils import (
     get_file_line_count,
     read_graph_batches,
@@ -38,7 +42,7 @@ def parse_args():
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Overwrite the existing output file",
+        help="Overwrite the existing output file and corresponding directory.",
     )
 
     parser.add_argument(
@@ -51,20 +55,26 @@ def parse_args():
         "--cache_dir",
         type=str,
         required=True,
-        help="Directory where generated graphs are saved."
+        help="Directory where caches graphs are saved."
+    )
+
+    parser.add_argument(
+        "--out_dir",
+        type=str,
+        required=True,
+        help="Directory where output file is to be stored."
     )
 
     #add an argument for sparse6 reading and writing
 
     return parser.parse_args()
 
-
 def process_graphs(
     filepath,
+    generators,
+    env,
     batch_size,
     check_1LI,
-    generators,
-    seen_certs,
     output_file,
 ):
     total_graphs = get_file_line_count(filepath)
@@ -72,25 +82,37 @@ def process_graphs(
 
     print(f"\nSource: {filepath}")
     print(f"Graphs to process: {total_graphs:,}")
-    print(f"Checking 1LI: {bool(check_1LI):,}")
+    print(f"Checking 1LI: {bool(check_1LI)}")
     print(f"Batch size: {batch_size:,}")
-    print(f"Total batches: {total_batches:,}\n")
+    print(f"Total batches: {total_batches:,}\n", flush=True)
 
     accepted = 0
 
     for batch_num, graphs in enumerate(
-        read_graph_batches(filepath, batch_size)
+        read_graph_batches(filepath, batch_size), start=1
     ):
-        for graph in graphs:
-            for generator in generators:
-                generated_graphs = generator(graph)
+        with env.begin(write=True) as txn:
 
-                accepted += add_graphs_to_cache(
-                    generated_graphs,
-                    check_1LI,
-                    seen_certs,
-                    output_file,
-                )
+            for graph_num, graph in enumerate(graphs, start=1):
+
+                for generator in generators:
+                    generated_graphs = generator(graph)
+
+                    accepted += add_graphs_to_cache(
+                        generated_graphs,
+                        check_1LI,
+                        txn,
+                        output_file,
+                    )
+
+                    del generated_graphs
+
+                del graph
+
+        output_file.flush()
+
+        graphs.clear()
+        del graphs
 
         processed = min(
             (batch_num + 1) * batch_size,
@@ -104,7 +126,6 @@ def process_graphs(
             flush=True,
         )
 
-    print()
     return accepted
 
 
@@ -112,79 +133,83 @@ def main():
     args = parse_args()
 
     l = args.l
+
+    if l < 4:
+        raise RuntimeError("l value must be greater than or equal to 4.")
+
     batch_size = args.batch_size
     check_1LI = args.check_1LI
 
-    if l < 2:
-        raise ValueError("l must be at least 2.")
-
-    if batch_size <= 0:
-        raise ValueError("Batch size must be positive.")
-
     cache_dir = Path(args.cache_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
 
-    output_path = cache_dir / f"{l}.txt"
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    output_path = out_dir / f"1LI_L{l}.txt"
 
-    l_2_path = cache_dir / f"{l - 2}.txt"
-    l_1_path = cache_dir / f"{l - 1}.txt"
-
-    # Check source files before modifying the output.
-    for filepath in (l_2_path, l_1_path):
-        if not filepath.is_file():
-            raise FileNotFoundError(
-                f"Required source file not found: {filepath}"
-            )
-
-    # Prevent accidental overwriting.
-    if output_path.exists() and not args.overwrite:
-        raise FileExistsError(
-            f"{output_path} already exists. "
-            "Use --overwrite to replace it."
-        )
-
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
+    env = lmdb.open(
+        str(cache_dir / f"certificates_{l}.lmdb"),
+        map_size=64 * 1024**3,
+        subdir=True,
+        create=True,
+        lock=True,
+        readahead=False,
+        meminit=False,
     )
 
-    seen_certs = set()
+    # clear db
+    with env.begin(write=True) as txn:
+        db = env.open_db() 
+        txn.drop(db, delete=False)
 
-    print(f"Generating 1LI graphs for l = {l}")
+    l_2_path = Path("graph_cache") / f"1LI_L{l - 2}.txt"
+    l_1_path = Path("graph_cache") / f"1LI_L{l - 1}.txt"
+
     start_time = time.perf_counter()
 
-    total_accepted = 0
+    try:
 
-    with output_path.open("w", encoding="utf-8") as output_file:
+        accepted_l1 = 0
+        accepted_l2 = 0
 
-        # Generate graphs from l-2 using bubble addition.
-        total_accepted += process_graphs(
-            filepath=l_2_path,
-            batch_size=batch_size,
-            check_1LI=check_1LI,
-            generators=[
-                generate_bubble_addition_graphs,
-            ],
-            seen_certs=seen_certs,
-            output_file=output_file,
-        )
+        with output_path.open("w") as f:
 
-        # Generate graphs from l-1 using edge/vertex addition.
-        total_accepted += process_graphs(
-            filepath=l_1_path,
-            batch_size=batch_size,
-            check_1LI=check_1LI,
-            generators=[
-                generate_new_edge_graphs,
-                generate_new_vertex_graphs,
-            ],
-            seen_certs=seen_certs,
-            output_file=output_file,
-        )
+            # l-2 graphs
+            accepted_l2 += process_graphs(
+                filepath=l_2_path,
+                generators=[
+                    generate_bubble_addition_graphs,
+                ],
+                env=env,
+                batch_size=batch_size,
+                check_1LI=check_1LI,
+                output_file=f,
+            )
+
+            # l-1 graphs
+            accepted_l1 += process_graphs(
+                filepath=l_1_path,
+                generators=[
+                    generate_new_edge_graphs,
+                    generate_new_vertex_graphs,
+                ],
+                env=env,
+                batch_size=batch_size,
+                check_1LI=check_1LI,
+                output_file=f,
+            )
+
+    finally:
+        env.sync()
+        env.close()
 
     elapsed = time.perf_counter() - start_time
+    total_accepted = accepted_l1 + accepted_l2
 
     print("\nGraph generation complete!")
     print(f"Output file: {output_path}")
+    print(f"l-1 Graphs created: {accepted_l1:,}")
+    print(f"l-2 Graphs created: {accepted_l2:,}")
     print(f"Graphs created: {total_accepted:,}")
     print(f"Runtime: {timedelta(seconds=elapsed)}")
 

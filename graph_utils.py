@@ -5,6 +5,8 @@ import sympy as sp
 import copy
 from typing import List, Tuple
 
+import hashlib
+
 from schmidt_2edge import (
     is_2_edge_connected
 )
@@ -13,32 +15,38 @@ def get_graph_cert(nx_graph: nx.MultiGraph):
     cert = pynauty.certificate(to_bipartite_graph(nx_graph))
     return cert
 
-def add_graphs_to_cache(
-        graphs: Iterable[nx.MultiGraphs],
-        check_1LI: bool, 
-        seen_certs: Set(bytes),
-        output_file: Path
-) -> int:
+
+def add_graphs_to_cache(graphs, check_1LI, txn, output_file):
     accepted = 0
 
-    for g in graphs:
-        if check_1LI and (not is_1LI_graph(g)):
+    for graph in graphs:
+        if check_1LI and not is_1LI_graph(graph):
             continue
 
-        cert = get_graph_cert(g)
+        cert = get_graph_cert(graph)
 
-        if cert in seen_certs:
+        # Compact, fixed-length database key.
+        key = hashlib.blake2b(cert, digest_size=32).digest()
+
+        # Attempt insertion without overwriting an existing key.
+        inserted = txn.put(key, cert, overwrite=False)
+
+        if not inserted:
+            # Verify the full certificate in the extremely unlikely
+            # event that two different certificates share a digest.
+            if txn.get(key) != cert:
+                raise RuntimeError("Certificate hash collision detected.")
+
             continue
-
-        seen_certs.add(cert)
 
         output_file.write(
-            f"{list(g.nodes())}, {list(g.edges())}\n"
+            f"{list(graph.nodes())}, {list(graph.edges())}\n"
         )
 
         accepted += 1
 
     return accepted
+
 
 def to_bipartite_graph(G: nx.MultiGraph):
     nodes = list(G.nodes())
