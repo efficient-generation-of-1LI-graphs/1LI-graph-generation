@@ -94,18 +94,6 @@ def generate_bubble_addition_graphs(G: nx.MultiGraph):
 
     return bubble_addition_graphs
 
-def generate_new_edge_graphs(G: nx.MultiGraph):
-    nodes = list(G.nodes())
-
-    new_edge_graphs = []
-
-    for (i, j) in combinations(nodes, 2):
-        G_new = copy.deepcopy(G)
-        G_new.add_edges_from([(i,j)])
-        new_edge_graphs.append(G_new)
-    
-    return new_edge_graphs
-
 def generate_new_vertex_graphs(G: nx.MultiGraph):
     edges = list(G.edges(data=False))
     n = max(G.nodes)
@@ -123,6 +111,18 @@ def generate_new_vertex_graphs(G: nx.MultiGraph):
         new_vertex_graphs.append(G_new)
 
     return new_vertex_graphs
+
+def generate_new_edge_graphs(G: nx.MultiGraph):
+    nodes = list(G.nodes())
+
+    new_edge_graphs = []
+
+    for (i, j) in combinations(nodes, 2):
+        G_new = copy.deepcopy(G)
+        G_new.add_edges_from([(i,j)])
+        new_edge_graphs.append(G_new)
+    
+    return new_edge_graphs
 
 def is_1LI_graph(G: nx.MultiGraph):
     return is_2_edge_connected(G)
