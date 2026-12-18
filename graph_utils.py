@@ -1,46 +1,44 @@
-import networkx as nx
-import pynauty
-import numpy as np
-import sympy as sp
 import copy
-from typing import List, Tuple
-
 import hashlib
+from itertools import combinations
+
+import lmdb
+import pynauty
+import networkx as nx
 
 from schmidt_2edge import (
     is_2_edge_connected
 )
 
-def get_graph_cert(nx_graph: nx.MultiGraph):
-    cert = pynauty.certificate(to_bipartite_graph(nx_graph))
+def get_graph_cert(G: nx.MultiGraph):
+    cert = pynauty.certificate(to_bipartite_graph(G))
     return cert
 
-
-def add_graphs_to_cache(graphs, check_1LI, txn, output_file):
+def add_graphs_to_cache(
+    graphs: Iterable[nx.MultiGraph], 
+    check_1LI: bool, 
+    sparse6: bool, 
+    txn: lmdb.Transaction,
+    output_file: str | Path
+) -> int:
     accepted = 0
 
-    for graph in graphs:
-        if check_1LI and not is_1LI_graph(graph):
+    for G in graphs:
+        if check_1LI and not is_1LI_graph(G):
             continue
 
-        cert = get_graph_cert(graph)
-
-        # Compact, fixed-length database key.
+        cert = get_graph_cert(G)
         key = hashlib.blake2b(cert, digest_size=32).digest()
-
-        # Attempt insertion without overwriting an existing key.
         inserted = txn.put(key, cert, overwrite=False)
 
         if not inserted:
-            # Verify the full certificate in the extremely unlikely
-            # event that two different certificates share a digest.
             if txn.get(key) != cert:
                 raise RuntimeError("Certificate hash collision detected.")
 
             continue
 
         output_file.write(
-            f"{list(graph.nodes())}, {list(graph.edges())}\n"
+            parse_graph_to_output(G, sparse6)
         )
 
         accepted += 1
@@ -79,68 +77,58 @@ def to_bipartite_graph(G: nx.MultiGraph):
         ],
     )
 
-def generate_bubble_addition_graphs(nx_graph: nx.MultiGraph):
-    nodes = list(nx_graph.nodes())
-    new_node = len(nodes) + 1
+def generate_bubble_addition_graphs(G: nx.MultiGraph):
+    nodes = list(G.nodes())
+    new_node = max(nodes) + 1
 
     bubble_addition_graphs = []
 
     for node in nodes:
-        G = nx_graph.copy()
-        G.add_node(new_node)
-        G.add_edges_from([
+        G_new = copy.deepcopy(G)
+        G_new.add_node(new_node)
+        G_new.add_edges_from([
             (node, new_node), 
             (node, new_node)
         ])
-        bubble_addition_graphs.append(G)
+        bubble_addition_graphs.append(G_new)
 
     return bubble_addition_graphs
 
-def generate_new_edge_graphs(nx_graph: nx.MultiGraph):
-    nodes = list(nx_graph.nodes())
-    n = len(nodes)
+def generate_new_edge_graphs(G: nx.MultiGraph):
+    nodes = list(G.nodes())
 
     new_edge_graphs = []
 
-    for i in range(1, n+1):
-        for j in range(1, n+1):
-            if i < j:
-                G = copy.deepcopy(nx_graph)
-                G.add_edges_from([(i,j)])
-                new_edge_graphs.append(G)
+    for (i, j) in combinations(nodes, 2):
+        G_new = copy.deepcopy(G)
+        G_new.add_edges_from([(i,j)])
+        new_edge_graphs.append(G_new)
     
     return new_edge_graphs
 
-def generate_new_vertex_graphs(nx_graph: nx.MultiGraph):
-    edges = list(nx_graph.edges(data=False))
-    n = len(nx_graph.nodes)
+def generate_new_vertex_graphs(G: nx.MultiGraph):
+    edges = list(G.edges(data=False))
+    n = max(G.nodes)
 
     new_vertex_graphs = []
     
     for edge in edges:
-        G = nx_graph.copy()
-        G.remove_edges_from([edge])
-        G.add_node(n+1)
-        G.add_edges_from([
+        G_new = copy.deepcopy(G)
+        G_new.remove_edges_from([edge])
+        G_new.add_node(n+1)
+        G_new.add_edges_from([
             (n+1, edge[0]), 
             (n+1, edge[1])
         ])
-        new_vertex_graphs.append(G)
+        new_vertex_graphs.append(G_new)
 
     return new_vertex_graphs
 
 def is_1LI_graph(G: nx.MultiGraph):
     return is_2_edge_connected(G)
 
-def construct_graph(n, edges):
-    return nx.Graph(edges)
+def parse_graph_to_output(G: nx.MultiGraph, sparse6: bool) -> str | bytes:
+    if sparse6:
+        return nx.to_sparse6_bytes(G)
 
-def print_graph(G):
-    print(G.nodes(), G.edges())
-
-def parse_graph(line: string):
-    nodes, lines = graph_data
-    G = nx.MultiGraph()
-    G.add_nodes_from(nodes)
-    G.add_edges_from(lines)
-    return G
+    return f"{list(G.edges())}\n"

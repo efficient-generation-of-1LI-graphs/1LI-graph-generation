@@ -5,8 +5,6 @@ from datetime import timedelta
 from pathlib import Path
 
 import lmdb
-import psutil
-import shelve
 
 from file_utils import (
     get_file_line_count,
@@ -42,7 +40,7 @@ def parse_args():
     parser.add_argument(
         "--overwrite",
         action="store_true",
-        help="Overwrite the existing output file and corresponding directory.",
+        help="Overwrite the existing output file and corresponding certificate database.",
     )
 
     parser.add_argument(
@@ -65,7 +63,11 @@ def parse_args():
         help="Directory where output file is to be stored."
     )
 
-    #add an argument for sparse6 reading and writing
+    parser.add_argument(
+        "--sparse6",
+        action="store_true",
+        help="Read in and write graphs out in sparse6 format."
+    )
 
     return parser.parse_args()
 
@@ -75,32 +77,34 @@ def process_graphs(
     env,
     batch_size,
     check_1LI,
+    sparse6,
     output_file,
 ):
     total_graphs = get_file_line_count(filepath)
     total_batches = (total_graphs + batch_size - 1) // batch_size
 
-    print(f"\nSource: {filepath}")
+    print(f"\n\nSource: {filepath}")
     print(f"Graphs to process: {total_graphs:,}")
     print(f"Checking 1LI: {bool(check_1LI)}")
     print(f"Batch size: {batch_size:,}")
-    print(f"Total batches: {total_batches:,}\n", flush=True)
+    print(f"Total batches: {total_batches:,}", flush=True)
 
     accepted = 0
 
     for batch_num, graphs in enumerate(
-        read_graph_batches(filepath, batch_size), start=1
+        read_graph_batches(filepath, batch_size, sparse6), start=1
     ):
         with env.begin(write=True) as txn:
 
-            for graph_num, graph in enumerate(graphs, start=1):
+            for _, graph in enumerate(graphs, start=1):
 
                 for generator in generators:
                     generated_graphs = generator(graph)
-
+                    
                     accepted += add_graphs_to_cache(
                         generated_graphs,
                         check_1LI,
+                        sparse6,
                         txn,
                         output_file,
                     )
@@ -115,7 +119,7 @@ def process_graphs(
         del graphs
 
         processed = min(
-            (batch_num + 1) * batch_size,
+            batch_num * batch_size,
             total_graphs,
         )
 
@@ -131,21 +135,30 @@ def process_graphs(
 
 def main():
     args = parse_args()
-
+    
+    # validate l
     l = args.l
 
     if l < 4:
         raise RuntimeError("l value must be greater than or equal to 4.")
 
+    # validate batch size
     batch_size = args.batch_size
+
+    if batch_size < 1:
+        raise RuntimeError("batch_size must be greater than or equal to 1.")
+
     check_1LI = args.check_1LI
+    sparse6 = args.sparse6
+
+    file_ext = "s6" if sparse6 else "txt"
 
     cache_dir = Path(args.cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    output_path = out_dir / f"1LI_L{l}.txt"
+    output_path = out_dir / f"1LI_L{l}.{file_ext}"
 
     env = lmdb.open(
         str(cache_dir / f"certificates_{l}.lmdb"),
@@ -157,13 +170,29 @@ def main():
         meminit=False,
     )
 
+    # confirm overwrite in place if data already exists
+    overwrite = args.overwrite
+
+    if output_path.exists() and not overwrite:
+        raise FileExistsError(
+            f"Output file already exists: {output_path}. "
+            "Use --overwrite to replace it."
+        )
+
     # clear db
     with env.begin(write=True) as txn:
         db = env.open_db() 
         txn.drop(db, delete=False)
 
-    l_2_path = Path("graph_cache") / f"1LI_L{l - 2}.txt"
-    l_1_path = Path("graph_cache") / f"1LI_L{l - 1}.txt"
+    l_2_path = Path(cache_dir) / f"1LI_L{l - 2}.{file_ext}"
+    l_1_path = Path(cache_dir) / f"1LI_L{l - 1}.{file_ext}"
+
+    # validate that source files exist
+    for filepath in (l_2_path, l_1_path):
+        if not filepath.is_file():
+            raise FileNotFoundError(
+                f"Required source file not found: {filepath}"
+            )
 
     start_time = time.perf_counter()
 
@@ -172,7 +201,7 @@ def main():
         accepted_l1 = 0
         accepted_l2 = 0
 
-        with output_path.open("w") as f:
+        with output_path.open("wb" if sparse6 else "w") as f:
 
             # l-2 graphs
             accepted_l2 += process_graphs(
@@ -183,6 +212,7 @@ def main():
                 env=env,
                 batch_size=batch_size,
                 check_1LI=check_1LI,
+                sparse6=sparse6,
                 output_file=f,
             )
 
@@ -196,6 +226,7 @@ def main():
                 env=env,
                 batch_size=batch_size,
                 check_1LI=check_1LI,
+                sparse6=sparse6,
                 output_file=f,
             )
 
@@ -206,11 +237,11 @@ def main():
     elapsed = time.perf_counter() - start_time
     total_accepted = accepted_l1 + accepted_l2
 
-    print("\nGraph generation complete!")
+    print("\n\n============== Graph generation complete! ==============")
     print(f"Output file: {output_path}")
-    print(f"l-1 Graphs created: {accepted_l1:,}")
-    print(f"l-2 Graphs created: {accepted_l2:,}")
-    print(f"Graphs created: {total_accepted:,}")
+    print(f"l-1 Graphs: {accepted_l1:,}")
+    print(f"l-2 Graphs: {accepted_l2:,}")
+    print(f"Total Graphs for L{l}: {total_accepted:,}")
     print(f"Runtime: {timedelta(seconds=elapsed)}")
 
 

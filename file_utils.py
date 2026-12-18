@@ -1,29 +1,29 @@
 
 import ast
+from pathlib import Path
+
 import networkx as nx
 
-from pathlib import Path
-from typing import Iterable
-
-
 def get_file_line_count(filepath: str | Path) -> int:
-    with open(filepath, "r", encoding="utf-8") as file:
+    with open(filepath, mode="rb") as file:
         return sum(1 for _ in file)
 
 
-def read_graph_batches(filepath: str | Path, batch_size: int):
+def read_graph_batches(
+    filepath: str | Path, 
+    batch_size: int,
+    sparse6: bool
+):
     batch = []
 
-    with open(filepath, "r", encoding="utf-8") as file:
+    mode, encoding = ("rb", None) if sparse6 else ("r", "utf-8")
+
+    with open(filepath, mode=mode, encoding=encoding) as file:
         for line in file:
             if not line.strip():
                 continue
 
-            nodes, edges = ast.literal_eval(f"[{line.strip()}]")
-
-            G = nx.MultiGraph()
-            G.add_nodes_from(nodes)
-            G.add_edges_from(edges)
+            G = parse_graph_from_line(line, sparse6)
 
             batch.append(G)
 
@@ -34,21 +34,16 @@ def read_graph_batches(filepath: str | Path, batch_size: int):
         if batch:
             yield batch
 
+def parse_graph_from_line(line: str, sparse6: bool):
+    if sparse6:
+        line = line.rstrip(b"\r\n")
 
-def write_graphs_to_file(
-    graphs: Iterable[nx.MultiGraph],
-    filepath: str | Path,
-) -> int:
-    filepath = Path(filepath)
-    filepath.parent.mkdir(parents=True, exist_ok=True)
+        G = nx.MultiGraph(nx.from_sparse6_bytes(line))
 
-    count = 0
+        return G
+    
+    edgelist = ast.literal_eval(f"[{line.strip()}]")[0]
 
-    with filepath.open("w", encoding="utf-8") as file:
-        for G in graphs:
-            file.write(
-                f"{list(G.nodes())}, {list(G.edges())}\n"
-            )
-            count += 1
+    G = nx.MultiGraph(edgelist)
 
-    return count
+    return G
