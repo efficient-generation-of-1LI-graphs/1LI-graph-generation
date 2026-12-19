@@ -14,7 +14,7 @@ def get_graph_cert(G: nx.MultiGraph):
     cert = pynauty.certificate(to_bipartite_graph(G))
     return cert
 
-def add_graphs_to_cache(
+def accept_unique_graphs(
     graphs: Iterable[nx.MultiGraph], 
     check_1LI: bool, 
     sparse6: bool, 
@@ -44,7 +44,6 @@ def add_graphs_to_cache(
         accepted += 1
 
     return accepted
-
 
 def to_bipartite_graph(G: nx.MultiGraph):
     nodes = list(G.nodes())

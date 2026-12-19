@@ -11,7 +11,7 @@ from file_utils import (
     read_graph_batches,
 )
 from graph_utils import (
-    add_graphs_to_cache,
+    accept_unique_graphs,
     generate_bubble_addition_graphs,
     generate_new_edge_graphs,
     generate_new_vertex_graphs,
@@ -101,7 +101,7 @@ def process_graphs(
                 for generator in generators:
                     generated_graphs = generator(graph)
                     
-                    accepted += add_graphs_to_cache(
+                    accepted += accept_unique_graphs(
                         generated_graphs,
                         check_1LI,
                         sparse6,
