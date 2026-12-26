@@ -30,7 +30,7 @@ pip3 install -r requirements.txt
 | `--map_size` | `int` | `10` | Size allocated to lmdb map (in GB) used to save graph certificates. |
 | `--overwrite` | `flag` | `False` | Overwrite the existing output file and corresponding certificate database. |
 | `--check_1LI` | `flag` | `False` | Perform explicit 1LI check before writing graphs out. |
-| `--sparse6` | `flag` | `False` | Read and write graphs in sparse6 format. Defaults to edge-list notation otherwise. |
+| `--sparse6` | `flag` | `False` | Read and write graphs in sparse6 format. <br> **Defaults to edge-list notation otherwise.** |
 
 ## Usage
 
