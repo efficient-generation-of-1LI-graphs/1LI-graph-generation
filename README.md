@@ -1,10 +1,10 @@
-# 1L-I Graph Generation
+# 1-LI Graph Generation
 
-This repository contains the code necessary to generate 1LI graphs for a given l (edge) value. The generators outlined in the program directly correspond to the steps noted in Theorem 2.1.
+This repository contains the code necessary to generate 1-LI graphs for a given l (edge) value. The generators outlined in the program directly correspond to the steps noted in Theorem 2.1.
 
 ## Cache
 
-Since this generation algorithm is recursive, it is necessary that in additional to downloading the program files themselves, one also download the graph files for both (l-1) and (l-2) when generating graphs for a given l. The base cases are l=2 and l=3 and can similarly be found in the **generated-graphs** repository in both edge-notation and condensed sparse6 format.
+Since this generation algorithm is recursive, it is necessary that in addition to downloading the program files themselves, one also download the graph files for both (l-1) and (l-2) when generating graphs for a given l. The base cases are l=2 and l=3 and can similarly be found in the **generated-graphs** repository in both edge-notation and condensed sparse6 format.
 
 For simplicity the code expects all graph files, sparse6 or edge-list formatted following the same naming convention: `1LI_L{l_value}.txt (or .s6)`. Graphs files that are generated also adhere to this naming convention.
 
@@ -29,7 +29,7 @@ pip3 install -r requirements.txt
 | `--batch_size` | `int` | `1000` | Graphs per batch. |
 | `--map_size` | `int` | `10` | Size allocated to lmdb map (in GB) used to save graph certificates. |
 | `--overwrite` | `flag` | `False` | Overwrite the existing output file and corresponding certificate database. |
-| `--check_1LI` | `flag` | `False` | Perform explicit 1LI check before writing graphs out. |
+| `--check_1LI` | `flag` | `False` | Perform explicit 1-LI check before writing graphs out. |
 | `--sparse6` | `flag` | `False` | Read and write graphs in sparse6 format. <br> **Defaults to edge-list notation otherwise.** |
 
 ## Usage
