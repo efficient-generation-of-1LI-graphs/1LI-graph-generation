@@ -1,7 +1,7 @@
 import copy
 import hashlib
 from itertools import combinations
-
+from collections.abc import Iterable
 import lmdb
 import pynauty
 import networkx as nx
