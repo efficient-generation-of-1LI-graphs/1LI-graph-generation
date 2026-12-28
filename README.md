@@ -10,13 +10,31 @@ For simplicity the code expects all graph files, sparse6 or edge-list formatted 
 
 ## Requirements
 
+Python **Version 3.10 or higher** is needed. For info on downloading a python version, see [Python.org/downloads](https://www.python.org/downloads/).
 It is recommended to use a virtual environment before installing the necessary packages and dependencies. Packages and versions are specified in `requirements.txt`.
 
+Mac
 ```
 python3 -m venv .venv
 source .venv/bin/activate
 
 pip3 install -r requirements.txt
+```
+
+Windows PowerShell
+```
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+pip install -r requirements.txt
+```
+
+Git Bash on Windows
+```
+python -m venv .venv
+source .venv/Scripts/activate
+
+pip install -r requirements.txt
 ```
 
 ## Command Line Arguments
