@@ -18,6 +18,7 @@ from graph_utils import (
 )
 
 DEFAULT_BATCH_SIZE = 1000
+DEFAULT_MAP_SIZE = 10 #GB
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -27,7 +28,19 @@ def parse_args():
     parser.add_argument(
         "l",
         type=int,
-        help="Number of lines (edges) in the generated graphs",
+        help="Number of lines (edges) in generated graphs.",
+    )
+
+    parser.add_argument(
+        "cache_dir",
+        type=str,
+        help="Directory where caches graphs are saved."
+    )
+
+    parser.add_argument(
+        "out_dir",
+        type=str,
+        help="Directory where output file is to be stored."
     )
 
     parser.add_argument(
@@ -35,6 +48,13 @@ def parse_args():
         type=int,
         default=DEFAULT_BATCH_SIZE,
         help=f"Graphs per batch (default: {DEFAULT_BATCH_SIZE})",
+    )
+
+    parser.add_argument(
+        "--map_size",
+        type=int,
+        default=DEFAULT_MAP_SIZE,
+        help=f"Size allocated to lmdb map (in GB) used to save graph certificates (default: {DEFAULT_MAP_SIZE})",
     )
 
     parser.add_argument(
@@ -50,23 +70,9 @@ def parse_args():
     )
 
     parser.add_argument(
-        "--cache_dir",
-        type=str,
-        required=True,
-        help="Directory where caches graphs are saved."
-    )
-
-    parser.add_argument(
-        "--out_dir",
-        type=str,
-        required=True,
-        help="Directory where output file is to be stored."
-    )
-
-    parser.add_argument(
         "--sparse6",
         action="store_true",
-        help="Read in and write graphs out in sparse6 format."
+        help="Read in and write graphs out in sparse6 format (default graph format is edge-list notation)."
     )
 
     return parser.parse_args()
@@ -162,7 +168,7 @@ def main():
 
     env = lmdb.open(
         str(cache_dir / f"certificates_{l}.lmdb"),
-        map_size=64 * 1024**3,
+        map_size=args.map_size * 1024**3, # 10 GB
         subdir=True,
         create=True,
         lock=True,
@@ -174,6 +180,7 @@ def main():
     overwrite = args.overwrite
 
     if output_path.exists() and not overwrite:
+        
         raise FileExistsError(
             f"Output file already exists: {output_path}. "
             "Use --overwrite to replace it."
@@ -181,6 +188,7 @@ def main():
 
     # clear db
     with env.begin(write=True) as txn:
+        
         db = env.open_db() 
         txn.drop(db, delete=False)
 
@@ -190,6 +198,7 @@ def main():
     # validate that source files exist
     for filepath in (l_2_path, l_1_path):
         if not filepath.is_file():
+            
             raise FileNotFoundError(
                 f"Required source file not found: {filepath}"
             )
@@ -243,7 +252,6 @@ def main():
     print(f"l-2 Graphs: {accepted_l2:,}")
     print(f"Total Graphs for L{l}: {total_accepted:,}")
     print(f"Runtime: {timedelta(seconds=elapsed)}")
-
 
 if __name__ == "__main__":
     main()
