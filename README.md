@@ -46,7 +46,7 @@ pip install -r requirements.txt
 | `<out_dir>` | `str` | *Required* | Directory where output file is to be stored. |
 | `--batch_size` | `int` | `1000` | Graphs per batch. |
 | `--map_size` | `int` | `10` | Size allocated to lmdb map (in GB) used to save graph certificates. |
-| `--overwrite` | `flag` | `False` | Overwrite the existing output file and corresponding certificate database. |
+| `--overwrite` | `flag` | `False` | Overwrite the existing output file and certificate database. |
 | `--check_1LI` | `flag` | `False` | Perform explicit 1-LI check before writing graphs out. |
 | `--sparse6` | `flag` | `False` | Read and write graphs in sparse6 format. <br> **Defaults to edge-list notation otherwise.** |
 
